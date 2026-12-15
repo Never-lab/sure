@@ -126,6 +126,24 @@ class RecurringOccurrence < ApplicationRecord
   # here, so row rendering issues no per-occurrence SUM.
   attr_writer :cached_confirmed_allocated
 
+  # Restricts already-loaded allocations to the ones `user` may see (see
+  # RecurringAllocation.visible_to), in place, so views reading
+  # `occurrence.allocations` cannot surface another member's payments from
+  # an accountless series. Callers pair this with a visible confirmed sum
+  # (preload_confirmed_allocated with a visible scope, or
+  # cached_confirmed_allocated) when they also read amounts.
+  def self.restrict_visible_allocations(occurrences, user)
+    visible_ids = RecurringAllocation.visible_to(user)
+                                     .where(recurring_occurrence_id: occurrences.map(&:id))
+                                     .pluck(:id).to_set
+    occurrences.each do |occurrence|
+      next unless occurrence.association(:allocations).loaded?
+
+      occurrence.association(:allocations).target = occurrence.allocations.select { |allocation| visible_ids.include?(allocation.id) }
+    end
+    occurrences
+  end
+
   def self.preload_confirmed_allocated(occurrences)
     sums = RecurringAllocation.confirmed
                               .where(recurring_occurrence_id: occurrences.map(&:id))

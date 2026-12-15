@@ -53,6 +53,26 @@ class Assistant::Function::GetBillDetailsTest < ActiveSupport::TestCase
     assert_equal "user_confirmed", payment[:source]
   end
 
+  test "payments from accounts the viewer cannot access stay out of history and analytics" do
+    series = create_series(name: "CITY WATER", amount: 80, account: nil)
+    entry = accounts(:investment).entries.create!(
+      date: Date.current, amount: 80, currency: "USD", name: "SECRET CITY WATER PMT",
+      entryable: Transaction.new
+    )
+    occurrence = series.recurring_occurrences.order(:due_on).first
+    occurrence.allocations.create!(entry: entry, allocated_amount: 80, currency: "USD", source: "user_confirmed")
+    occurrence.close!("paid", source: "user")
+
+    member_result = Assistant::Function::GetBillDetails.new(users(:family_member)).call({ "bill_id" => series.id.to_s })
+    payments = member_result[:history].flat_map { |row| row[:payments] }
+
+    assert_empty payments, "the member must not see the other account's payment"
+    assert_nil member_result[:analytics], "analytics must not average in payments the viewer cannot see"
+
+    owner_result = call_tool(series.id)
+    assert_equal "SECRET CITY WATER PMT", owner_result[:history].sole[:payments].sole[:transaction_name]
+  end
+
   test "price changes serialize with the percent" do
     series = create_series(name: "Stream Co", amount: 12)
     series.recurring_price_changes.create!(

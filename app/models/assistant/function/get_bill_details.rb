@@ -48,6 +48,7 @@ class Assistant::Function::GetBillDetails < Assistant::Function
     open_occurrences = series.recurring_occurrences.open_status.order(:due_on).to_a
     closed = series.recurring_occurrences.closed
     history = closed.order(due_on: :desc).limit(HISTORY_LIMIT).includes(allocations: :entry).to_a
+    RecurringOccurrence.restrict_visible_allocations(history, user)
     preload_allocation_sums(open_occurrences + history)
 
     changes = price_changes(series)
@@ -92,6 +93,7 @@ class Assistant::Function::GetBillDetails < Assistant::Function
     # payments would let the page disagree with itself.
     def analytics(series)
       paid_amounts = RecurringAllocation.confirmed
+                                        .visible_to(user)
                                         .joins(:recurring_occurrence)
                                         .where(recurring_occurrences: {
                                                  recurring_transaction_id: series.id,
@@ -104,6 +106,7 @@ class Assistant::Function::GetBillDetails < Assistant::Function
       return nil if paid_amounts.empty?
 
       ytd = RecurringAllocation.confirmed
+                               .visible_to(user)
                                .joins(:recurring_occurrence)
                                .where(recurring_occurrences: { recurring_transaction_id: series.id })
                                .where("recurring_allocations.paid_on >= ?", Date.current.beginning_of_year)

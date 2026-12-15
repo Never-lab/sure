@@ -2760,6 +2760,28 @@ class BillsControllerTest < ActionDispatch::IntegrationTest
     assert_no_match "Hidden brokerage sub", response.body
   end
 
+  test "an accountless bill's history hides payments from accounts the viewer cannot access" do
+    bill = create_bill(name: "Rent", amount: 1200, account: nil)
+    settle_entry_cycle(bill, months_ago: 2, account: accounts(:depository), entry_name: "VISIBLE RENT PAYMENT")
+    settle_entry_cycle(bill, months_ago: 1, account: accounts(:investment), entry_name: "SECRET RENT PAYMENT")
+
+    member = users(:family_member)
+    member.update!(preferences: (member.preferences || {}).merge("preview_features_enabled" => true))
+    sign_in member
+    get_bill_history(bill)
+
+    assert_response :success
+    assert_match "VISIBLE RENT PAYMENT", response.body
+    assert_no_match "SECRET RENT PAYMENT", response.body
+
+    sign_in @user
+    get_bill_history(bill)
+
+    assert_response :success
+    assert_match "VISIBLE RENT PAYMENT", response.body
+    assert_match "SECRET RENT PAYMENT", response.body
+  end
+
   test "income suggestions stay out of the bills review strip" do
     create_suggested(name: "Gym sub", account: accounts(:depository))
     create_suggested(name: "ACME PAYROLL", account: accounts(:depository), amount: -2500, bill_type: "income")
@@ -3101,6 +3123,19 @@ class BillsControllerTest < ActionDispatch::IntegrationTest
       )
       RecurringTransaction::Allocator.new(occurrence).allocate!(amount: amount)
       assert occurrence.reload.paid?, "#{amount} against #{bill.amount} must settle the cycle"
+      occurrence
+    end
+
+    # A settled cycle paid by a real entry on the given account, for cases
+    # where who can see the payment depends on that account.
+    def settle_entry_cycle(bill, months_ago:, account:, entry_name:)
+      due = months_ago.months.ago.to_date
+      occurrence = bill.recurring_occurrences.create!(
+        family: @family, original_due_on: due, due_on: due, currency: "USD"
+      )
+      entry = create_transaction_entry(name: entry_name, amount: bill.amount, date: due, account: account)
+      RecurringTransaction::Allocator.new(occurrence).allocate!(entry: entry)
+      assert occurrence.reload.paid?, "#{entry_name} must settle the cycle"
       occurrence
     end
 

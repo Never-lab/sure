@@ -98,12 +98,29 @@ module BillsHelper
   # surfaced the bill quietly widened what it would match without saying so.
   def bills_matcher_hints(series)
     {
-      aliases: Array(series.matcher_hints["name_aliases"]).compact_blank,
+      aliases: visible_matcher_aliases(series, Array(series.matcher_hints["name_aliases"]).compact_blank),
       learned_pct: series.learned_amount_tolerance_pct.to_f,
       reference: series.matcher_hints["bank_reference"].presence,
       reference_only: series.matcher_hints["bank_reference"].present? && series.matcher_hints["reference_only"] == true,
       detected_name: series.merchant_id.blank? ? series.matcher_hints["detected_name"].presence : nil
     }
+  end
+
+  # Learned aliases are entry names, written when a payment was attached by
+  # hand. On a bill bound to an account they can only have come from that
+  # account, which the viewer already reaches through the bill. On an
+  # accountless bill they may name entries from accounts this viewer cannot
+  # access, so only aliases still carried by a visible allocation's entry
+  # are shown.
+  def visible_matcher_aliases(series, aliases)
+    return aliases if series.account_id.present? || Current.user.blank? || series.id.blank?
+
+    visible_names = RecurringAllocation.visible_to(Current.user)
+                                       .joins(:recurring_occurrence, :entry)
+                                       .where(recurring_occurrences: { recurring_transaction_id: series.id })
+                                       .distinct
+                                       .pluck("entries.name")
+    aliases.select { |name| visible_names.include?(name) }
   end
 
   # The paycheck plan split into what the page renders: the leading no-income

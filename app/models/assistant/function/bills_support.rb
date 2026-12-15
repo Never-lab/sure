@@ -148,6 +148,7 @@ module Assistant::Function::BillsSupport
       return if rows.empty?
 
       sums = RecurringAllocation.confirmed
+                                .visible_to(user)
                                 .where(recurring_occurrence_id: rows.map(&:id))
                                 .group(:recurring_occurrence_id)
                                 .sum(:allocated_amount)

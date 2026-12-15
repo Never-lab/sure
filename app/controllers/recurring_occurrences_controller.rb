@@ -11,7 +11,9 @@ class RecurringOccurrencesController < ApplicationController
   # RecurringTransactionsController#edit for the two-frames trap).
   def show
     @candidate_query = params[:q].to_s.strip
-    @pending_suggestion = @occurrence.allocations.suggested.includes(:entry).first
+    @pending_suggestion = @occurrence.allocations.visible_to(Current.user).suggested.includes(:entry).first
+    @visible_allocations = @occurrence.allocations.visible_to(Current.user).includes(:entry).order(:paid_on).to_a
+    @occurrence.cached_confirmed_allocated = @visible_allocations.select(&:allocation_confirmed?).sum(&:allocated_amount)
     @ranked_candidates = ranked_candidates
     ranked_ids = @ranked_candidates.map { |entry, _| entry.id }
     # The amount-nearness list is the fallback, so it must not repeat what the

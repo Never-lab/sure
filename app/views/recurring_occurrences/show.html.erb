@@ -61,11 +61,11 @@
       </div>
 
       <%# What has already paid this, and the only route in the app to undo it. %>
-      <% if @occurrence.allocations.any? %>
+      <% if @visible_allocations.any? %>
         <div class="space-y-1">
           <p class="text-xs font-medium text-secondary uppercase"><%= t(".payments") %></p>
           <div class="bg-container-inset rounded-lg divide-y divide-subdued">
-            <% @occurrence.allocations.order(:paid_on).each do |allocation| %>
+            <% @visible_allocations.each do |allocation| %>
               <div class="flex items-center justify-between gap-3 px-3 py-2">
                 <div class="min-w-0">
                   <p class="text-sm text-primary truncate">

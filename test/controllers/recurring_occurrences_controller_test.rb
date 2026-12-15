@@ -25,6 +25,34 @@ class RecurringOccurrencesControllerTest < ActionDispatch::IntegrationTest
     assert_equal 1, response.body.scan(/<turbo-frame[^>]*id="drawer"/).size
   end
 
+  test "show hides payments from accounts the viewer cannot access" do
+    visible_entry = accounts(:depository).entries.create!(
+      date: Date.current, amount: 15.99, currency: "USD", name: "VISIBLE PAYMENT",
+      entryable: Transaction.new
+    )
+    secret_entry = accounts(:investment).entries.create!(
+      date: Date.current, amount: 15.99, currency: "USD", name: "SECRET PAYMENT",
+      entryable: Transaction.new
+    )
+    @occurrence.allocations.create!(entry: visible_entry, allocated_amount: 15.99, currency: "USD", source: "user_confirmed")
+    @occurrence.allocations.create!(entry: secret_entry, allocated_amount: 15.99, currency: "USD", source: "user_confirmed")
+
+    member = users(:family_member)
+    member.update!(preferences: (member.preferences || {}).merge("preview_features_enabled" => true))
+    sign_in member
+    get recurring_occurrence_url(@occurrence), headers: { "Turbo-Frame" => "drawer" }
+
+    assert_response :success
+    assert_match "VISIBLE PAYMENT", response.body
+    assert_no_match "SECRET PAYMENT", response.body
+
+    sign_in @user
+    get recurring_occurrence_url(@occurrence), headers: { "Turbo-Frame" => "drawer" }
+
+    assert_response :success
+    assert_match "SECRET PAYMENT", response.body
+  end
+
   # A manual payment is typed into the same boxed money and date fields as
   # every other form, in the bill's own currency, which can't be changed here.
   test "the manual payment form uses the app's money and date fields" do

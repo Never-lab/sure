@@ -165,6 +165,8 @@ class BillsController < ApplicationController
     # and the per-year totals run only once it is scrolled to.
     if params[:display] == "history"
       @history = @series.recurring_occurrences.closed.order(due_on: :desc).limit(12).includes(allocations: :entry)
+      RecurringOccurrence.restrict_visible_allocations(@history, Current.user)
+      preload_allocation_sums(@history)
       @upcoming = @series.schedule.occurrences_between(Date.current + 1, Date.current + 400).first(3)
       @analytics = paid_analytics
       load_deep_extras
@@ -182,9 +184,11 @@ class BillsController < ApplicationController
         @series.current_occurrence
       end
 
+    preload_allocation_sums([ @current_occurrence ].compact)
+
     # A pending suggestion is the one thing that changes what the drawer
     # should offer, so it is worth the one query.
-    @drawer_suggestion = @current_occurrence&.allocations&.suggested&.first
+    @drawer_suggestion = @current_occurrence&.allocations&.visible_to(Current.user)&.suggested&.first
 
     # The summary's verb only reaches the cycle the drawer is scoped to. When
     # that is the next open cycle, a past payment still needs a route in, so
@@ -192,7 +196,7 @@ class BillsController < ApplicationController
     # are required: a paid row with none has nothing to unlink or review.
     @latest_paid_occurrence = @series.recurring_occurrences
                                      .paid
-                                     .where(id: RecurringAllocation.confirmed.select(:recurring_occurrence_id))
+                                     .where(id: RecurringAllocation.confirmed.visible_to(Current.user).select(:recurring_occurrence_id))
                                      .order(due_on: :desc)
                                      .first
 
@@ -240,6 +244,7 @@ class BillsController < ApplicationController
     # per-year totals, which are sums of real payments.
     def paid_analytics
       paid_amounts = RecurringAllocation.confirmed
+                                        .visible_to(Current.user)
                                         .joins(:recurring_occurrence)
                                         .where(recurring_occurrences: {
                                                  recurring_transaction_id: @series.id,
@@ -290,6 +295,7 @@ class BillsController < ApplicationController
 
     def confirmed_allocations
       RecurringAllocation.confirmed
+        .visible_to(Current.user)
         .joins(:recurring_occurrence)
         .where(recurring_occurrences: { recurring_transaction_id: @series.id })
     end
@@ -464,6 +470,7 @@ class BillsController < ApplicationController
 
     def ytd_paid_total
       RecurringAllocation.confirmed
+                         .visible_to(Current.user)
                          .joins(:recurring_occurrence)
                          .where(recurring_occurrences: { recurring_transaction_id: @series.id })
                          .where("recurring_allocations.paid_on >= ?", Date.current.beginning_of_year)
@@ -497,6 +504,7 @@ class BillsController < ApplicationController
 
     def preload_allocation_sums(occurrences)
       sums = RecurringAllocation.confirmed
+                                .visible_to(Current.user)
                                 .where(recurring_occurrence_id: occurrences.map(&:id))
                                 .group(:recurring_occurrence_id)
                                 .sum(:allocated_amount)
@@ -646,6 +654,7 @@ class BillsController < ApplicationController
     def suggested_allocations(listed)
       RecurringAllocation
         .suggested
+        .visible_to(Current.user)
         .joins(recurring_occurrence: :recurring_transaction)
         .where(recurring_occurrence_id: listed.map(&:id))
         # Income never reviews here: the matcher no longer suggests it, and

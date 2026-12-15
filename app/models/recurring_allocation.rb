@@ -26,6 +26,17 @@ class RecurringAllocation < ApplicationRecord
   scope :confirmed, -> { where(state: :confirmed) }
   scope :suggested, -> { where(state: :suggested) }
 
+  # Allocations one viewer may see. A hand-recorded payment carries no
+  # entry, so nothing follows it to another account; an entry-backed one is
+  # visible only when the entry's account is the viewer's to read. Matching
+  # stays family-wide — this filters at read time, per viewer, so an
+  # accountless bill (visible to the whole family) cannot show one member
+  # another member's payments.
+  scope :visible_to, ->(user) {
+    where(entry_id: nil)
+      .or(where(entry_id: Entry.where(account_id: Account.accessible_by(user).select(:id)).select(:id)))
+  }
+
   before_validation :default_paid_on
 
   # Confirmed payments of the family's bills. Transfers to liabilities are
